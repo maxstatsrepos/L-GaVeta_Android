@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versión a publicar (ej. 1.0.1)"
+        description: "Versión a publicar (ej. 1.0.3)"
         required: false
         type: string
 
@@ -96,10 +96,13 @@ jobs:
             find android/app/build/outputs/apk -type f || true
             exit 1
           fi
-          VERSION="${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
-          VERSION="${VERSION#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
           if [ -z "$VERSION" ]; then VERSION="dev"; fi
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "VERSION=$VERSION"
           cp "$APK" "release-android/LGaVeta-${VERSION}.apk"
           ls -la release-android/
 
@@ -138,45 +141,44 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "APK=artifacts/android/LGaVeta-${VERSION}.apk" >> $GITHUB_ENV
+          echo "APK_PATH=artifacts/android/LGaVeta-${VERSION}.apk" >> $GITHUB_ENV
 
       - name: List artifacts
-        run: |
-          echo "=== Contenido de artifacts/android ==="
-          find artifacts -type f -exec ls -la {} \;
+        run: find artifacts -type f -exec ls -la {} \;
 
       - name: Verify APK exists
         run: |
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: no existe $APK"
-            echo "Archivos disponibles:"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: no existe $APK_PATH"
             find artifacts -type f
             exit 1
           fi
-          echo "APK encontrado: $APK"
-          ls -la "$APK"
+          echo "APK encontrado: $APK_PATH"
+          ls -la "$APK_PATH"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: "L´GaVeta ${{ steps.version.outputs.version }} · Android"
-          body: |
-            ## L´GaVeta ${{ steps.version.outputs.version }} · Android
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            --title "L´GaVeta ${{ steps.version.outputs.version }} · Android" \
+            --notes "POS local-first para mipymes cubanas. Descarga el APK en Assets." \
+            --draft || true
 
-            POS local-first para mipymes cubanas. Opera en CUP, con o sin internet.
+      - name: Upload APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Subiendo $APK_PATH..."
+          gh release upload "${{ steps.version.outputs.tag }}" "$APK_PATH" --clobber
+          echo "Subiendo SHA256SUMS..."
+          gh release upload "${{ steps.version.outputs.tag }}" artifacts/android/SHA256SUMS-android.txt --clobber
+          echo "=== Assets del release ==="
+          gh release view "${{ steps.version.outputs.tag }}" --json assets --jq '.assets[].name'
 
-            ### 📲 Descarga e instalación
-
-            El archivo a descargar es **`LGaVeta-${{ steps.version.outputs.version }}.apk`** (está en **Assets**, arriba de "Source code").
-
-            1. Descarga `LGaVeta-${{ steps.version.outputs.version }}.apk`.
-            2. Cópialo al teléfono por **USB**, **Bluetooth** o **tarjeta SD**.
-            3. Ábrelo desde el explorador de archivos.
-            4. Activa **"Instalar apps desconocidas"** si el sistema lo pide.
-            5. Instala y abre. **No requiere internet.**
-
-            ### 🔐 Verificar integridad
-
-            ```bash
-            sha256sum -c SHA256SUMS-android.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ steps.version.outputs.tag }}" --draft=false
+          echo "Release publicado."
