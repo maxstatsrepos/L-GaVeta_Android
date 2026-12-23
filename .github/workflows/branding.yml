@@ -1,0 +1,143 @@
+name: Generate Android branding
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  branding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Install ImageMagick
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          which convert || true
+          which magick || true
+          convert -version || magick -version || true
+
+      - name: Locate source icon
+        id: src
+        run: |
+          if [ -f "build/icon.ico" ]; then
+            echo "path=build/icon.ico" >> $GITHUB_OUTPUT
+            echo "Found build/icon.ico"
+          elif [ -f "build/icon-1024.png" ]; then
+            echo "path=build/icon-1024.png" >> $GITHUB_OUTPUT
+            echo "Found build/icon-1024.png"
+          else
+            echo "ERROR: no se encontro build/icon.ico ni build/icon-1024.png"
+            ls -la build/ || true
+            exit 1
+          fi
+
+      - name: Generate launcher icons
+        run: |
+          set -e
+          SRC="${{ steps.src.outputs.path }}"
+          echo "Usando fuente: $SRC"
+
+          if command -v magick >/dev/null 2>&1; then IM="magick"; else IM="convert"; fi
+          echo "ImageMagick: $IM"
+          $IM -version
+
+          TMP_PNG="/tmp/icon-source.png"
+          $IM "$SRC" -thumbnail 512x512 "$TMP_PNG"
+          ls -la "$TMP_PNG"
+
+          declare -A SIZES=(
+            [mdpi]=48
+            [hdpi]=72
+            [xhdpi]=96
+            [xxhdpi]=144
+            [xxxhdpi]=192
+          )
+
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            size=${SIZES[$density]}
+            dir="android/app/src/main/res/mipmap-${density}"
+            mkdir -p "$dir"
+
+            # Cuadrado
+            $IM "$TMP_PNG" -resize "${size}x${size}" -background none -gravity center -extent "${size}x${size}" "$dir/ic_launcher.png"
+
+            # Redondo (mascara circular)
+            $IM "$TMP_PNG" -resize "${size}x${size}" -background none -gravity center -extent "${size}x${size}" \
+              \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) \
+              -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
+
+            ls -la "$dir"
+          done
+
+      - name: Generate splash screens
+        run: |
+          set -e
+          SRC="${{ steps.src.outputs.path }}"
+          if command -v magick >/dev/null 2>&1; then IM="magick"; else IM="convert"; fi
+
+          TMP_PNG="/tmp/icon-source.png"
+          if [ ! -f "$TMP_PNG" ]; then
+            $IM "$SRC" -thumbnail 512x512 "$TMP_PNG"
+          fi
+
+          # Splash base (drawable/splash.png) — 1080x1920 con icono centrado y fondo #07191e
+          mkdir -p android/app/src/main/res/drawable
+          $IM -size 1080x1920 xc:"#07191e" \
+            \( "$TMP_PNG" -resize 320x320 \) -gravity center -composite \
+            android/app/src/main/res/drawable/splash.png
+
+          # Variantes port/land
+          declare -A PORT=(
+            [drawable-port-mdpi]="320x480"
+            [drawable-port-hdpi]="480x800"
+            [drawable-port-xhdpi]="720x1280"
+            [drawable-port-xxhdpi]="960x1600"
+            [drawable-port-xxxhdpi]="1280x1920"
+          )
+          for dir in "${!PORT[@]}"; do
+            geom="${PORT[$dir]}"
+            mkdir -p "android/app/src/main/res/${dir}"
+            icon_size=$(( ${geom#*x} / 5 ))
+            $IM -size "$geom" xc:"#07191e" \
+              \( "$TMP_PNG" -resize "${icon_size}x${icon_size}" \) -gravity center -composite \
+              "android/app/src/main/res/${dir}/splash.png"
+            ls -la "android/app/src/main/res/${dir}/splash.png"
+          done
+
+          declare -A LAND=(
+            [drawable-land-mdpi]="480x320"
+            [drawable-land-hdpi]="800x480"
+            [drawable-land-xhdpi]="1280x720"
+            [drawable-land-xxhdpi]="1600x960"
+            [drawable-land-xxxhdpi]="1920x1280"
+          )
+          for dir in "${!LAND[@]}"; do
+            geom="${LAND[$dir]}"
+            mkdir -p "android/app/src/main/res/${dir}"
+            icon_size=$(( ${geom%x*} / 5 ))
+            $IM -size "$geom" xc:"#07191e" \
+              \( "$TMP_PNG" -resize "${icon_size}x${icon_size}" \) -gravity center -composite \
+              "android/app/src/main/res/${dir}/splash.png"
+            ls -la "android/app/src/main/res/${dir}/splash.png"
+          done
+
+      - name: Commit branding
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A android/app/src/main/res/mipmap-* android/app/src/main/res/drawable*
+          git status --short android/app/src/main/res/ | head -60
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: generate android launcher icons and splash screens"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          fi
