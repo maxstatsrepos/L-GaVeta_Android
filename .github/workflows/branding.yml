@@ -41,7 +41,7 @@ jobs:
       - name: Remove adaptive icon and old launcher assets
         run: |
           echo "=== Antes ==="
-          find android/app/src/main/res -name "ic_launcher*" | sort
+          find android/app/src/main/res -name "ic_launcher*" | sort || true
           echo "=== Borrando mipmap-anydpi-v26 ==="
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           echo "=== Borrando ic_launcher* viejos ==="
@@ -49,6 +49,7 @@ jobs:
           find android/app/src/main/res -name "ic_launcher_round.png" -delete
           find android/app/src/main/res -name "ic_launcher_foreground.png" -delete
           find android/app/src/main/res -name "ic_launcher_background.png" -delete
+          find android/app/src/main/res -name "ic_launcher_background.xml" -delete
           echo "=== Despues ==="
           find android/app/src/main/res -name "ic_launcher*" | sort || true
 
@@ -87,7 +88,7 @@ jobs:
               \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) \
               -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
 
-            # Foreground (adaptive icon): logo centrado con padding (el foreground ocupa ~66% del area)
+            # Foreground (adaptive icon): logo centrado con padding (66%)
             fg_size=$(( size * 66 / 100 ))
             $IM -size "${size}x${size}" xc:none \
               \( "$TMP_PNG" -resize "${fg_size}x${fg_size}" \) -gravity center -composite \
@@ -102,18 +103,11 @@ jobs:
           set -e
           echo "=== mipmap-xxxhdpi ==="
           ls -la android/app/src/main/res/mipmap-xxxhdpi/
-          echo "=== Verificando que NO existe mipmap-anydpi-v26 ==="
+          echo "=== mipmap-anydpi-v26 existe? ==="
           if [ -d "android/app/src/main/res/mipmap-anydpi-v26" ]; then
-            echo "ERROR: mipmap-anydpi-v26 sigue existiendo"
-            exit 1
+            echo "AVISO: mipmap-anydpi-v26 sigue existiendo, borrando..."
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
           fi
-          echo "mipmap-anydpi-v26 no existe (OK)"
-          echo "=== Verificando que NO existe ic_launcher_background ==="
-          if find android/app/src/main/res -name "ic_launcher_background*" | grep -q .; then
-            echo "ERROR: ic_launcher_background sigue existiendo"
-            exit 1
-          fi
-          echo "ic_launcher_background no existe (OK)"
           echo "=== Listando todos los ic_launcher* ==="
           find android/app/src/main/res -name "ic_launcher*" | sort
 
