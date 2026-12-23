@@ -48,6 +48,7 @@ import { dateLabel, timeLabel } from "./lib/format";
 import { formatCUP, formatNumber, sellingPriceCUP } from "./lib/money";
 import { createRepository } from "./lib/runtime";
 import { verifyPin } from "./lib/security";
+import { hasSeenOnboarding, Onboarding } from "./Onboarding";
 import type {
   Product,
   ProductDraft,
@@ -217,6 +218,7 @@ function App() {
   const [closeResult, setCloseResult] = useState<Shift | null>(null);
   const [businessNameDraft, setBusinessNameDraft] = useState("");
   const [bootError, setBootError] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !hasSeenOnboarding());
 
   const role: UserRole = ownerSessionUntil > Date.now() ? "OWNER" : "CASHIER";
 
@@ -661,7 +663,7 @@ function App() {
   const currentPage = pageDetails[page];
   const PageIcon = currentPage.icon;
 
-    if (loading) {
+  if (loading) {
     const cap = (globalThis as unknown as { Capacitor?: { Plugins?: Record<string, unknown> } }).Capacitor;
     return (
       <div className="loading-screen">
@@ -679,6 +681,10 @@ function App() {
         </pre>
       </div>
     );
+  }
+
+  if (showOnboarding) {
+    return <Onboarding onDone={() => setShowOnboarding(false)} />;
   }
 
   return (
