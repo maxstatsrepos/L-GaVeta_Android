@@ -166,9 +166,22 @@ export class CapacitorSqliteRepository implements IDatabaseRepository {
     const isOpen = await this.connection.isDBOpen();
     if (!isOpen.result) await this.connection.open();
 
-    await this.connection.execute("PRAGMA journal_mode = WAL;", false);
-    await this.connection.execute("PRAGMA synchronous = FULL;", false);
-    await this.connection.execute("PRAGMA foreign_keys = ON;", false);
+    // PRAGMA journal_mode devuelve una fila -> query, no execute
+    try {
+      await this.connection.query("PRAGMA journal_mode = WAL;");
+    } catch (error) {
+      console.warn("[CapSQLite] PRAGMA journal_mode:", error);
+    }
+    try {
+      await this.connection.execute("PRAGMA synchronous = FULL;", false);
+    } catch (error) {
+      console.warn("[CapSQLite] PRAGMA synchronous:", error);
+    }
+    try {
+      await this.connection.execute("PRAGMA foreign_keys = ON;", false);
+    } catch (error) {
+      console.warn("[CapSQLite] PRAGMA foreign_keys:", error);
+    }
 
     const hasMigrations = await this.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'");
     const initialDeviceId = newId();
