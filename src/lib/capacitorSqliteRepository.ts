@@ -149,10 +149,20 @@ export class CapacitorSqliteRepository implements IDatabaseRepository {
   }
 
   private async initializeOnce(): Promise<void> {
+    if (!CapacitorSQLite) {
+      throw new Error("El plugin CapacitorSQLite no esta disponible en este dispositivo.");
+    }
+    try {
+      await this.sqlite.checkConnectionsConsistency();
+    } catch (error) {
+      console.warn("[CapSQLite] checkConnectionsConsistency fallo:", error);
+    }
+
     const existing = await this.sqlite.isConnection(CAPACITOR_DB_NAME, false);
     this.connection = existing.result
       ? await this.sqlite.retrieveConnection(CAPACITOR_DB_NAME, false)
       : await this.sqlite.createConnection(CAPACITOR_DB_NAME, false, "no-encryption", 1, false);
+
     const isOpen = await this.connection.isDBOpen();
     if (!isOpen.result) await this.connection.open();
 
@@ -236,7 +246,7 @@ export class CapacitorSqliteRepository implements IDatabaseRepository {
         try {
           await connection.rollbackTransaction();
         } catch {
-          // A failed SQLite transaction is already rolled back by the native engine.
+          // ignore
         }
         throw error;
       }
