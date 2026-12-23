@@ -38,13 +38,21 @@ jobs:
             exit 1
           fi
 
-      - name: Remove adaptive icon (force legacy PNG)
+      - name: Remove adaptive icon and old launcher assets
         run: |
+          echo "=== Antes ==="
+          find android/app/src/main/res -name "ic_launcher*" | sort
+          echo "=== Borrando mipmap-anydpi-v26 ==="
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
-          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          echo "=== Borrando ic_launcher* viejos ==="
+          find android/app/src/main/res -name "ic_launcher.png" -delete
+          find android/app/src/main/res -name "ic_launcher_round.png" -delete
+          find android/app/src/main/res -name "ic_launcher_foreground.png" -delete
+          find android/app/src/main/res -name "ic_launcher_background.png" -delete
+          echo "=== Despues ==="
+          find android/app/src/main/res -name "ic_launcher*" | sort || true
 
-      - name: Generate launcher icons
+      - name: Generate launcher icons (cuadrado, round, foreground)
         run: |
           set -e
           SRC="${{ steps.src.outputs.path }}"
@@ -71,74 +79,54 @@ jobs:
             dir="android/app/src/main/res/mipmap-${density}"
             mkdir -p "$dir"
 
+            # Cuadrado
             $IM "$TMP_PNG" -resize "${size}x${size}" -background none -gravity center -extent "${size}x${size}" "$dir/ic_launcher.png"
 
+            # Redondo (mascara circular)
             $IM "$TMP_PNG" -resize "${size}x${size}" -background none -gravity center -extent "${size}x${size}" \
               \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) \
               -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
 
+            # Foreground (adaptive icon): logo centrado con padding (el foreground ocupa ~66% del area)
+            fg_size=$(( size * 66 / 100 ))
+            $IM -size "${size}x${size}" xc:none \
+              \( "$TMP_PNG" -resize "${fg_size}x${fg_size}" \) -gravity center -composite \
+              "$dir/ic_launcher_foreground.png"
+
+            echo "=== $dir ==="
             ls -la "$dir"
           done
 
-      - name: Generate splash screens
+      - name: Verify icons
         run: |
           set -e
-          SRC="${{ steps.src.outputs.path }}"
-          if command -v magick >/dev/null 2>&1; then IM="magick"; else IM="convert"; fi
-          TMP_PNG="/tmp/icon-source.png"
-          if [ ! -f "$TMP_PNG" ]; then
-            $IM "$SRC" -thumbnail 512x512 "$TMP_PNG"
+          echo "=== mipmap-xxxhdpi ==="
+          ls -la android/app/src/main/res/mipmap-xxxhdpi/
+          echo "=== Verificando que NO existe mipmap-anydpi-v26 ==="
+          if [ -d "android/app/src/main/res/mipmap-anydpi-v26" ]; then
+            echo "ERROR: mipmap-anydpi-v26 sigue existiendo"
+            exit 1
           fi
-
-          mkdir -p android/app/src/main/res/drawable
-          $IM -size 1080x1920 xc:"#07191e" \
-            \( "$TMP_PNG" -resize 320x320 \) -gravity center -composite \
-            android/app/src/main/res/drawable/splash.png
-
-          declare -A PORT=(
-            [drawable-port-mdpi]="320x480"
-            [drawable-port-hdpi]="480x800"
-            [drawable-port-xhdpi]="720x1280"
-            [drawable-port-xxhdpi]="960x1600"
-            [drawable-port-xxxhdpi]="1280x1920"
-          )
-          for dir in "${!PORT[@]}"; do
-            geom="${PORT[$dir]}"
-            mkdir -p "android/app/src/main/res/${dir}"
-            icon_size=$(( ${geom#*x} / 5 ))
-            $IM -size "$geom" xc:"#07191e" \
-              \( "$TMP_PNG" -resize "${icon_size}x${icon_size}" \) -gravity center -composite \
-              "android/app/src/main/res/${dir}/splash.png"
-            ls -la "android/app/src/main/res/${dir}/splash.png"
-          done
-
-          declare -A LAND=(
-            [drawable-land-mdpi]="480x320"
-            [drawable-land-hdpi]="800x480"
-            [drawable-land-xhdpi]="1280x720"
-            [drawable-land-xxhdpi]="1600x960"
-            [drawable-land-xxxhdpi]="1920x1280"
-          )
-          for dir in "${!LAND[@]}"; do
-            geom="${LAND[$dir]}"
-            mkdir -p "android/app/src/main/res/${dir}"
-            icon_size=$(( ${geom%x*} / 5 ))
-            $IM -size "$geom" xc:"#07191e" \
-              \( "$TMP_PNG" -resize "${icon_size}x${icon_size}" \) -gravity center -composite \
-              "android/app/src/main/res/${dir}/splash.png"
-            ls -la "android/app/src/main/res/${dir}/splash.png"
-          done
+          echo "mipmap-anydpi-v26 no existe (OK)"
+          echo "=== Verificando que NO existe ic_launcher_background ==="
+          if find android/app/src/main/res -name "ic_launcher_background*" | grep -q .; then
+            echo "ERROR: ic_launcher_background sigue existiendo"
+            exit 1
+          fi
+          echo "ic_launcher_background no existe (OK)"
+          echo "=== Listando todos los ic_launcher* ==="
+          find android/app/src/main/res -name "ic_launcher*" | sort
 
       - name: Commit branding
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A android/app/src/main/res/mipmap-* android/app/src/main/res/drawable*
+          git add -A android/app/src/main/res/
           git status --short android/app/src/main/res/ | head -60
           if git diff --cached --quiet; then
             echo "No changes to commit"
           else
-            git commit -m "chore: regenerate android icons and splash (remove adaptive icon)"
+            git commit -m "chore: regenerate android launcher icons including ic_launcher_foreground"
             git pull --rebase origin main || true
             git push origin HEAD:main
           fi
