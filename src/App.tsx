@@ -666,7 +666,16 @@ function App() {
       <div className="loading-screen">
         <img className="loading-logo" src={iconUrl} alt={BRAND_NAME} />
         <span>Abriendo caja local...</span>
-        {bootError && <span style={{ color: "#ff5d6c", marginTop: 8, fontSize: 10 }}>{bootError}</span>}
+        {bootError && <span style={{ color: "#ff5d6c", marginTop: 8, fontSize: 10, padding: "0 16px", textAlign: "center" }}>{bootError}</span>}
+        <pre style={{ color: "#6fa89a", fontSize: 9, marginTop: 12, maxWidth: "80vw", whiteSpace: "pre-wrap", textAlign: "left" }}>
+          {JSON.stringify({
+            secure: typeof window !== "undefined" ? window.isSecureContext : null,
+            subtle: typeof crypto !== "undefined" ? !!crypto.subtle : null,
+            capacitor: typeof window !== "undefined" && !!window.Capacitor,
+            sqlite: typeof window !== "undefined" && !!window.Capacitor?.Plugins?.CapacitorSQLite,
+            laGabta: typeof window !== "undefined" ? window.laGabta?.platform ?? null : null,
+          }, null, 2)}
+        </pre>
       </div>
     );
   }
