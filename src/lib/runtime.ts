@@ -4,7 +4,7 @@ import type { IDatabaseRepository } from "./repository";
 
 export function createRepository(): IDatabaseRepository {
   if (!Capacitor.isNativePlatform()) {
-    throw new Error("Esta version solo funciona en Android.");
+    console.warn("[runtime] No es plataforma nativa; usando Capacitor SQLite igualmente.");
   }
   return new CapacitorSqliteRepository();
 }
