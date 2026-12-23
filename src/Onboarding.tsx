@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, ShoppingCart, Package, ShieldCheck, WifiOff, Wallet, FileArchive, Check } from "lucide-react";
+import { ChevronRight, ShoppingCart, Package, Wallet, Check } from "lucide-react";
 import { BRAND_NAME } from "./lib/constants";
 
 const ONBOARDING_KEY = "lgaveta-onboarding-v1";
