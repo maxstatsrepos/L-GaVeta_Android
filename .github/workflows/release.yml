@@ -88,12 +88,19 @@ jobs:
 
       - name: Copy and rename APK
         run: |
+          set -e
           mkdir -p release-android
           APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK" ]; then echo "No APK found"; exit 1; fi
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "$GITHUB_REF_NAME" ]; then VERSION="dev"; fi
-          cp "$APK" "release-android/LGaVeta-${VERSION}-android-release.apk"
+          if [ -z "$APK" ]; then
+            echo "ERROR: no se encontro APK en android/app/build/outputs/apk/release"
+            find android/app/build/outputs/apk -type f || true
+            exit 1
+          fi
+          VERSION="${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then VERSION="dev"; fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          cp "$APK" "release-android/LGaVeta-${VERSION}.apk"
           ls -la release-android/
 
       - name: Compute checksums
@@ -123,16 +130,31 @@ jobs:
         id: version
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
-            echo "version=${{ inputs.version }}" >> $GITHUB_OUTPUT
-            echo "tag=v${{ inputs.version }}" >> $GITHUB_OUTPUT
+            VERSION="${{ inputs.version }}"
+            TAG="v${{ inputs.version }}"
           else
             TAG="${GITHUB_REF_NAME}"
-            echo "version=${TAG#v}" >> $GITHUB_OUTPUT
-            echo "tag=${TAG}" >> $GITHUB_OUTPUT
+            VERSION="${TAG#v}"
           fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "APK=artifacts/android/LGaVeta-${VERSION}.apk" >> $GITHUB_ENV
 
       - name: List artifacts
-        run: find artifacts -type f -exec ls -la {} \;
+        run: |
+          echo "=== Contenido de artifacts/android ==="
+          find artifacts -type f -exec ls -la {} \;
+
+      - name: Verify APK exists
+        run: |
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: no existe $APK"
+            echo "Archivos disponibles:"
+            find artifacts -type f
+            exit 1
+          fi
+          echo "APK encontrado: $APK"
+          ls -la "$APK"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -146,7 +168,9 @@ jobs:
 
             ### 📲 Descarga e instalación
 
-            1. Descarga `LGaVeta-${{ steps.version.outputs.version }}-android-release.apk`.
+            El archivo a descargar es **`LGaVeta-${{ steps.version.outputs.version }}.apk`** (está en **Assets**, arriba de "Source code").
+
+            1. Descarga `LGaVeta-${{ steps.version.outputs.version }}.apk`.
             2. Cópialo al teléfono por **USB**, **Bluetooth** o **tarjeta SD**.
             3. Ábrelo desde el explorador de archivos.
             4. Activa **"Instalar apps desconocidas"** si el sistema lo pide.
