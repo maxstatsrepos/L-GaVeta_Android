@@ -661,7 +661,8 @@ function App() {
   const currentPage = pageDetails[page];
   const PageIcon = currentPage.icon;
 
-  if (loading) {
+    if (loading) {
+    const cap = (globalThis as unknown as { Capacitor?: { Plugins?: Record<string, unknown> } }).Capacitor;
     return (
       <div className="loading-screen">
         <img className="loading-logo" src={iconUrl} alt={BRAND_NAME} />
@@ -671,8 +672,8 @@ function App() {
           {JSON.stringify({
             secure: typeof window !== "undefined" ? window.isSecureContext : null,
             subtle: typeof crypto !== "undefined" ? !!crypto.subtle : null,
-            capacitor: typeof window !== "undefined" && !!window.Capacitor,
-            sqlite: typeof window !== "undefined" && !!window.Capacitor?.Plugins?.CapacitorSQLite,
+            capacitor: !!cap,
+            sqlite: !!cap?.Plugins?.CapacitorSQLite,
             laGabta: typeof window !== "undefined" ? window.laGabta?.platform ?? null : null,
           }, null, 2)}
         </pre>
