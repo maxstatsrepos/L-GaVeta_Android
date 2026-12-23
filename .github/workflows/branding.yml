@@ -38,6 +38,12 @@ jobs:
             exit 1
           fi
 
+      - name: Remove adaptive icon (force legacy PNG)
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
       - name: Generate launcher icons
         run: |
           set -e
@@ -65,10 +71,8 @@ jobs:
             dir="android/app/src/main/res/mipmap-${density}"
             mkdir -p "$dir"
 
-            # Cuadrado
             $IM "$TMP_PNG" -resize "${size}x${size}" -background none -gravity center -extent "${size}x${size}" "$dir/ic_launcher.png"
 
-            # Redondo (mascara circular)
             $IM "$TMP_PNG" -resize "${size}x${size}" -background none -gravity center -extent "${size}x${size}" \
               \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) \
               -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
@@ -81,19 +85,16 @@ jobs:
           set -e
           SRC="${{ steps.src.outputs.path }}"
           if command -v magick >/dev/null 2>&1; then IM="magick"; else IM="convert"; fi
-
           TMP_PNG="/tmp/icon-source.png"
           if [ ! -f "$TMP_PNG" ]; then
             $IM "$SRC" -thumbnail 512x512 "$TMP_PNG"
           fi
 
-          # Splash base (drawable/splash.png) — 1080x1920 con icono centrado y fondo #07191e
           mkdir -p android/app/src/main/res/drawable
           $IM -size 1080x1920 xc:"#07191e" \
             \( "$TMP_PNG" -resize 320x320 \) -gravity center -composite \
             android/app/src/main/res/drawable/splash.png
 
-          # Variantes port/land
           declare -A PORT=(
             [drawable-port-mdpi]="320x480"
             [drawable-port-hdpi]="480x800"
@@ -137,7 +138,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit"
           else
-            git commit -m "chore: generate android launcher icons and splash screens"
+            git commit -m "chore: regenerate android icons and splash (remove adaptive icon)"
             git pull --rebase origin main || true
             git push origin HEAD:main
           fi
