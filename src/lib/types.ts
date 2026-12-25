@@ -1,7 +1,7 @@
 export type PaymentMethod = "CUP_CASH" | "TRANSFER";
 export type ShiftStatus = "OPEN" | "CLOSED";
 export type SaleStatus = "COMPLETED" | "VOIDED";
-export type UserRole = "CASHIER" | "OWNER";
+export type UserRole = "OWNER" | "EMPLOYEE";
 
 export interface BaseRecord {
   id: string;
