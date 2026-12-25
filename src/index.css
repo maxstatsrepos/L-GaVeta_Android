@@ -2819,3 +2819,223 @@ select.input-control { appearance: none; cursor: pointer; }
     max-width: 460px;
   }
 }
+/* ============================================================
+   Role Picker
+   ============================================================ */
+.role-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(1200px 600px at 50% -10%, rgba(2, 245, 161, 0.12), transparent 60%),
+    var(--canvas);
+  color: var(--ink-strong);
+  padding: 20px 22px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.role-picker-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.role-picker-brand {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.role-picker-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 460px;
+  width: 100%;
+  margin: 0 auto;
+  gap: 10px;
+}
+
+.role-picker-body h1 {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: 24px;
+  font-weight: 780;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+
+.role-picker-body p {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.role-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink-strong);
+  cursor: pointer;
+  text-align: left;
+  transition: 150ms ease;
+}
+
+.role-card:hover {
+  border-color: rgba(2, 245, 161, 0.45);
+  background: var(--paper-2);
+  transform: translateY(-1px);
+}
+
+.role-card:active {
+  transform: scale(0.99);
+}
+
+.role-card-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(2, 245, 161, 0.12);
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+
+.role-card-owner .role-card-icon {
+  background: rgba(2, 245, 161, 0.16);
+}
+
+.role-card-employee .role-card-icon {
+  background: rgba(80, 170, 220, 0.14);
+  color: #6fc3ef;
+}
+
+.role-card strong {
+  font-size: 15px;
+  font-weight: 720;
+}
+
+.role-card small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* ============================================================
+   FAB Vender (móvil)
+   ============================================================ */
+.pos-fab {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  .pos-fab {
+    position: fixed;
+    z-index: 35;
+    left: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 54px;
+    padding: 0 18px 0 14px;
+    border: 1px solid rgba(2, 245, 161, 0.5);
+    border-radius: 28px;
+    background: var(--green);
+    color: #04120f;
+    font-size: 13px;
+    font-weight: 780;
+    box-shadow: 0 10px 30px rgba(2, 245, 161, 0.35);
+    cursor: pointer;
+    transition: 150ms ease;
+  }
+
+  .pos-fab:active {
+    transform: scale(0.97);
+  }
+
+  .pos-fab:disabled,
+  .pos-fab-disabled {
+    background: var(--paper-2);
+    border-color: var(--line);
+    color: var(--muted);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+
+  .pos-fab-icon {
+    display: grid;
+    place-items: center;
+  }
+
+  .pos-fab-label {
+    letter-spacing: -0.01em;
+  }
+
+  .pos-fab-badge {
+    display: grid;
+    min-width: 20px;
+    height: 20px;
+    place-items: center;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: #04120f;
+    color: var(--green);
+    font-size: 10px;
+    font-weight: 800;
+  }
+}
+
+/* ============================================================
+   Badge "Sin costo"
+   ============================================================ */
+.badge-no-cost {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(245, 185, 66, 0.16);
+  color: var(--amber);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* ============================================================
+   Aviso de ganancia distorsionada
+   ============================================================ */
+.shift-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(245, 185, 66, 0.35);
+  border-radius: 8px;
+  background: rgba(245, 185, 66, 0.08);
+  color: var(--amber);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.shift-warning svg {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 980px) {
+  .mobile-cart-bar { display: none !important; }
+}
