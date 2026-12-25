@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -38,17 +38,21 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  UserRound,
   Wallet,
   X,
   type LucideIcon,
 } from "lucide-react";
 import iconUrl from "./assets/icon.ico";
-import { BRAND_NAME } from "./lib/constants";
+import { BRAND_NAME, OWNER_SESSION_MS } from "./lib/constants";
 import { dateLabel, timeLabel } from "./lib/format";
 import { formatCUP, formatNumber, sellingPriceCUP } from "./lib/money";
+import { can } from "./lib/permissions";
 import { createRepository } from "./lib/runtime";
 import { verifyPin } from "./lib/security";
 import { hasSeenOnboarding, Onboarding } from "./Onboarding";
+import { RolePicker } from "./RolePicker";
+import { AppModal, Field, MoneyInput } from "./ui";
 import type {
   Product,
   ProductDraft,
@@ -62,8 +66,6 @@ import type {
 type Page = "pos" | "inventory" | "shifts" | "history" | "backups";
 type Notice = { type: "success" | "error" | "info"; message: string };
 type ModalName = "owner" | "product" | "open-shift" | "close-shift" | "checkout" | "stock" | "business" | "pin" | "void" | "sale" | "restore" | null;
-
-const OWNER_SESSION_MS = 5 * 60 * 1000;
 
 const pageDetails: Record<Page, { label: string; title: string; icon: LucideIcon }> = {
   pos: { label: "Caja rapida", title: "Caja rapida", icon: ShoppingCart },
@@ -96,64 +98,6 @@ function storageLabel(): string {
   if (typeof window !== "undefined" && window.laGabta?.platform === "electron") return "SQLite local (better-sqlite3)";
   if (typeof window !== "undefined" && window.laGabta?.platform === "capacitor") return "SQLite nativo (Android)";
   return "IndexedDB local (navegador)";
-}
-
-function AppModal({
-  title,
-  description,
-  onClose,
-  children,
-  wide = false,
-  locked = false,
-}: {
-  title: string;
-  description?: string;
-  onClose: () => void;
-  children: ReactNode;
-  wide?: boolean;
-  locked?: boolean;
-}) {
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
-
-  return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !locked && onClose()}>
-      <section className={`modal-sheet${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="sheet-handle" />
-        <header className="modal-heading">
-          <div>
-            <h2>{title}</h2>
-            {description && <p>{description}</p>}
-          </div>
-          {!locked && <button className="icon-button modal-close" onClick={onClose} aria-label="Cerrar ventana"><X size={19} /></button>}
-        </header>
-        {children}
-      </section>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  helper,
-  children,
-}: {
-  label: string;
-  helper?: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      {children}
-      {helper && <span className="field-helper">{helper}</span>}
-    </label>
-  );
 }
 
 function ProductGlyph({ product, large = false }: { product: Product; large?: boolean }) {
@@ -200,6 +144,7 @@ function App() {
   const [categoryFilter, setCategoryFilter] = useState("Todas");
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [inventorySearch, setInventorySearch] = useState("");
+  const [role, setRole] = useState<UserRole | null>(null);
   const [ownerSessionUntil, setOwnerSessionUntil] = useState<number>(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [modal, setModal] = useState<ModalName>(null);
@@ -219,8 +164,6 @@ function App() {
   const [businessNameDraft, setBusinessNameDraft] = useState("");
   const [bootError, setBootError] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !hasSeenOnboarding());
-
-  const role: UserRole = ownerSessionUntil > Date.now() ? "OWNER" : "CASHIER";
 
   const notify = useCallback((message: string, type: Notice["type"] = "info") => {
     setNotice({ message, type });
@@ -259,19 +202,24 @@ function App() {
   }, [repository, reload, notify]);
 
   useEffect(() => {
+    if (role !== "OWNER") return;
     if (ownerSessionUntil <= Date.now()) return;
     const remaining = ownerSessionUntil - Date.now();
     const timer = window.setTimeout(() => {
       ownerPinRef.current = "";
       setOwnerSessionUntil(0);
+      setRole(null);
     }, remaining);
     return () => window.clearTimeout(timer);
-  }, [ownerSessionUntil]);
+  }, [role, ownerSessionUntil]);
 
   useEffect(() => {
     const clear = () => {
-      ownerPinRef.current = "";
-      setOwnerSessionUntil(0);
+      if (role === "OWNER") {
+        ownerPinRef.current = "";
+        setOwnerSessionUntil(0);
+        setRole(null);
+      }
     };
     const onVisibility = () => { if (document.hidden) clear(); };
     window.addEventListener("blur", clear);
@@ -280,7 +228,11 @@ function App() {
       window.removeEventListener("blur", clear);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [role]);
+
+  useEffect(() => {
+    if (page === "backups" && role && !can(role, "viewBackupsPage")) setPage("pos");
+  }, [page, role]);
 
   const activeProducts = useMemo(() => products.filter((product) => product.active && !product.deleted_at), [products]);
   const categories = useMemo(() => ["Todas", ...Array.from(new Set(activeProducts.map((product) => product.category))).sort()], [activeProducts]);
@@ -365,6 +317,7 @@ function App() {
       }
       ownerPinRef.current = ownerPinInput;
       setOwnerSessionUntil(Date.now() + OWNER_SESSION_MS);
+      setRole("OWNER");
       setModal(null);
       const action = ownerAction;
       setOwnerAction(null);
@@ -374,10 +327,36 @@ function App() {
     }
   }
 
+  async function handleRole(selected: UserRole, pin?: string) {
+    if (selected === "OWNER" && pin) {
+      ownerPinRef.current = pin;
+      setOwnerSessionUntil(Date.now() + OWNER_SESSION_MS);
+      if (settings) {
+        try {
+          const isDefault = await verifyPin("2468", settings.owner_pin_hash);
+          if (isDefault && pin !== "2468") {
+            await repository.setOwnerPin("2468", pin);
+            await reload();
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    setRole(selected);
+  }
+
   function lockOwner() {
     ownerPinRef.current = "";
     setOwnerSessionUntil(0);
+    setRole(null);
     notify("Sesion de dueño bloqueada.", "info");
+  }
+
+  function switchUser() {
+    ownerPinRef.current = "";
+    setOwnerSessionUntil(0);
+    setRole(null);
   }
 
   const addToCart = useCallback((product: Product) => {
@@ -425,6 +404,12 @@ function App() {
   }
 
   function openProductEditor(product?: Product) {
+    if (!role) return;
+    if (role === "EMPLOYEE" && product) {
+      notify("Solo el dueño puede editar productos existentes.", "error");
+      return;
+    }
+    const employee = role === "EMPLOYEE";
     const draft: ProductDraft = product ? {
       id: product.id,
       sku: product.sku,
@@ -441,8 +426,8 @@ function App() {
       name: "",
       category: categories.find((category) => category !== "Todas") ?? "Despensa",
       cost_cup: 0,
-      margin_percent: 35,
-      manual_price_cup: null,
+      margin_percent: 0,
+      manual_price_cup: employee ? 0 : null,
       stock: 0,
       min_stock: 5,
       active: true,
@@ -453,7 +438,29 @@ function App() {
 
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!productDraft || !ownerPinRef.current) return;
+    if (!productDraft || !role) return;
+    const employee = role === "EMPLOYEE";
+    if (employee) {
+      const price = productDraft.manual_price_cup ?? 0;
+      if (!Number.isSafeInteger(price) || price <= 0) {
+        notify("El precio de venta debe ser mayor que cero.", "error");
+        return;
+      }
+      const draft: ProductDraft = {
+        ...productDraft,
+        cost_cup: 0,
+        margin_percent: 0,
+        manual_price_cup: price,
+      };
+      await guarded(async () => {
+        await repository.saveProductAsEmployee(draft);
+        await reload();
+        setModal(null);
+        notify("Producto agregado al catalogo.", "success");
+      });
+      return;
+    }
+    if (!ownerPinRef.current) return;
     await guarded(async () => {
       await repository.saveProduct(productDraft, ownerPinRef.current);
       await reload();
@@ -534,12 +541,17 @@ function App() {
 
   async function adjustStock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!stockProduct || !ownerPinRef.current) return;
+    if (!stockProduct || !role) return;
     const formData = new FormData(event.currentTarget);
     const direction = String(formData.get("direction"));
     const amount = Number(formData.get("amount"));
+    const delta = direction === "add" ? amount : -amount;
     await guarded(async () => {
-      await repository.adjustStock(stockProduct.id, direction === "add" ? amount : -amount, ownerPinRef.current);
+      if (role === "EMPLOYEE") {
+        await repository.adjustStockAsEmployee(stockProduct.id, delta);
+      } else {
+        await repository.adjustStock(stockProduct.id, delta, ownerPinRef.current);
+      }
       await reload();
       setModal(null);
       notify("Existencias actualizadas.", "success");
@@ -662,29 +674,29 @@ function App() {
 
   const currentPage = pageDetails[page];
   const PageIcon = currentPage.icon;
+  const hasZeroCostSales = useMemo(() => {
+    if (!activeShift) return false;
+    return sales
+      .filter((sale) => sale.shift_id === activeShift.id && sale.status === "COMPLETED")
+      .some((sale) => sale.items.some((item) => item.unit_cost_cup === 0));
+  }, [sales, activeShift]);
 
   if (loading) {
-    const cap = (globalThis as unknown as { Capacitor?: { Plugins?: Record<string, unknown> } }).Capacitor;
     return (
       <div className="loading-screen">
         <img className="loading-logo" src={iconUrl} alt={BRAND_NAME} />
         <span>Abriendo caja local...</span>
         {bootError && <span style={{ color: "#ff5d6c", marginTop: 8, fontSize: 10, padding: "0 16px", textAlign: "center" }}>{bootError}</span>}
-        <pre style={{ color: "#6fa89a", fontSize: 9, marginTop: 12, maxWidth: "80vw", whiteSpace: "pre-wrap", textAlign: "left" }}>
-          {JSON.stringify({
-            secure: typeof window !== "undefined" ? window.isSecureContext : null,
-            subtle: typeof crypto !== "undefined" ? !!crypto.subtle : null,
-            capacitor: !!cap,
-            sqlite: !!cap?.Plugins?.CapacitorSQLite,
-            laGabta: typeof window !== "undefined" ? window.laGabta?.platform ?? null : null,
-          }, null, 2)}
-        </pre>
       </div>
     );
   }
 
   if (showOnboarding) {
     return <Onboarding onDone={() => setShowOnboarding(false)} />;
+  }
+
+  if (!role) {
+    return <RolePicker settings={settings} onRole={handleRole} />;
   }
 
   return (
@@ -701,24 +713,29 @@ function App() {
         </div>
         <div className="nav-caption">OPERACIONES</div>
         <nav className="side-nav" aria-label="Navegacion principal">
-          {(Object.keys(pageDetails) as Page[]).map((item) => {
-            const Icon = pageDetails[item].icon;
-            const isActive = page === item;
-            return (
-              <button className={`nav-item${isActive ? " nav-item-active" : ""}`} key={item} onClick={() => setPage(item)}>
-                <Icon size={18} strokeWidth={isActive ? 2.1 : 1.8} />
-                <span>{pageDetails[item].label}</span>
-                {item === "shifts" && activeShift && <i className="nav-live-dot" />}
-              </button>
-            );
-          })}
+          {(Object.keys(pageDetails) as Page[])
+            .filter((item) => item !== "backups" || can(role, "viewBackupsPage"))
+            .map((item) => {
+              const Icon = pageDetails[item].icon;
+              const isActive = page === item;
+              return (
+                <button className={`nav-item${isActive ? " nav-item-active" : ""}`} key={item} onClick={() => setPage(item)}>
+                  <Icon size={18} strokeWidth={isActive ? 2.1 : 1.8} />
+                  <span>{pageDetails[item].label}</span>
+                  {item === "shifts" && activeShift && <i className="nav-live-dot" />}
+                </button>
+              );
+            })}
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-offline"><span className="status-orb" /><span><strong>Listo para trabajar</strong><small>Los datos quedan aqui</small></span></div>
-          <button className="account-row" onClick={() => role === "OWNER" ? lockOwner() : askForOwner()}>
+          <button className="account-row" onClick={() => role === "OWNER" ? lockOwner() : switchUser()}>
             <span className={`account-avatar${role === "OWNER" ? " account-avatar-owner" : ""}`}>{initials(settings?.business_name ?? BRAND_NAME)}</span>
-            <span className="account-copy"><strong>{role === "OWNER" ? "Modo dueño" : "Modo cajero"}</strong><small>{role === "OWNER" ? "Acceso protegido" : "Acceso limitado"}</small></span>
-            {role === "OWNER" ? <LogOut size={16} /> : <KeyRound size={16} />}
+            <span className="account-copy">
+              <strong>{role === "OWNER" ? "Modo dueño" : "Modo empleado"}</strong>
+              <small>{role === "OWNER" ? "Acceso protegido" : "Cambiar de usuario"}</small>
+            </span>
+            {role === "OWNER" ? <LogOut size={16} /> : <UserRound size={16} />}
           </button>
         </div>
       </aside>
@@ -733,9 +750,11 @@ function App() {
             ) : (
               <button className="button button-dark button-small" onClick={() => setModal("open-shift")}><Plus size={15} /> Abrir turno</button>
             )}
-            <button className={`role-button${role === "OWNER" ? " role-button-owner" : ""}`} onClick={() => role === "OWNER" ? lockOwner() : askForOwner()} aria-label={role === "OWNER" ? "Bloquear modo dueño" : "Abrir modo dueño"}>
-              {role === "OWNER" ? <ShieldCheck size={17} /> : <LockKeyhole size={17} />}
-            </button>
+            {role === "OWNER" && (
+              <button className="role-button role-button-owner" onClick={lockOwner} aria-label="Bloquear modo dueño">
+                <ShieldCheck size={17} />
+              </button>
+            )}
           </div>
         </header>
 
@@ -762,7 +781,12 @@ function App() {
                   <div className="product-grid">
                     {visiblePosProducts.map((product) => <ProductTile key={product.id} product={product} quantityInCart={cart[product.id] ?? 0} onAdd={addToCart} />)}
                     {visiblePosProducts.length === 0 && (
-                      <div className="empty-state product-empty"><span className="empty-icon"><Search size={21} /></span><strong>No hay productos aqui</strong><span>Prueba otra busqueda o cambia el filtro.</span></div>
+                      <div className="empty-state product-empty">
+                        <span className="empty-icon"><Package size={21} /></span>
+                        <strong>El catalogo esta vacio</strong>
+                        <span>Agrega tu primer producto para empezar a vender.</span>
+                        {can(role, "addProduct") && <button className="button button-dark" onClick={() => openProductEditor()}><Plus size={15} /> Agregar producto</button>}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -778,14 +802,18 @@ function App() {
                   />
                 </aside>
               </div>
-              <div className="mobile-cart-bar">
-                <button className="mobile-cart-summary" onClick={() => setMobileCartOpen(true)}>
-                  <span className="mobile-cart-icon"><ShoppingCart size={19} /><i>{cartQuantity}</i></span>
-                  <span><strong>{cartQuantity ? `${cartQuantity} producto${cartQuantity === 1 ? "" : "s"}` : "Venta vacia"}</strong><small>{cartQuantity ? "Ver venta" : "Agrega un producto"}</small></span>
-                  <span className="mobile-cart-total">{money(cartTotal)}</span>
-                  <ChevronRight size={18} />
-                </button>
-              </div>
+
+              <button
+                className={`pos-fab${cartQuantity === 0 ? " pos-fab-disabled" : ""}`}
+                onClick={() => cartQuantity > 0 && setMobileCartOpen(true)}
+                disabled={cartQuantity === 0}
+                aria-label="Vender"
+              >
+                <span className="pos-fab-icon"><ShoppingCart size={22} /></span>
+                <span className="pos-fab-label">Vender</span>
+                {cartQuantity > 0 && <span className="pos-fab-badge">{cartQuantity}</span>}
+              </button>
+
               {mobileCartOpen && (
                 <div className="mobile-cart-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setMobileCartOpen(false)}>
                   <div className="mobile-cart-sheet"><button className="mobile-sheet-handle" onClick={() => setMobileCartOpen(false)} aria-label="Cerrar carrito" /><CartContents lines={cartLines} total={cartTotal} quantity={cartQuantity} onChange={changeCart} onClear={() => setCart({})} onCheckout={beginCheckout} hasShift={Boolean(activeShift)} mobile /></div>
@@ -799,35 +827,57 @@ function App() {
               <div className="page-heading inventory-heading">
                 <div><div className="eyebrow">ALMACEN <span className="heading-dot" /></div><h1>Inventario</h1><p>Controla existencias y precios de venta en CUP.</p></div>
                 <div className="heading-actions">
-                  {role === "OWNER" && <div className="capital-summary"><span>Capital en almacen</span><strong>{money(capitalCUP)}</strong></div>}
-                  <button className="button button-dark" onClick={() => askForOwner(() => openProductEditor())}><Plus size={17} /> Nuevo producto</button>
+                  {can(role, "viewCapital") && <div className="capital-summary"><span>Capital en almacen</span><strong>{money(capitalCUP)}</strong></div>}
+                  {can(role, "addProduct") && <button className="button button-dark" onClick={() => openProductEditor()}><Plus size={17} /> Nuevo producto</button>}
                 </div>
               </div>
               <div className="inventory-toolbar">
                 <div className="search-field inventory-search"><Search size={18} /><input value={inventorySearch} onChange={(event) => setInventorySearch(event.target.value)} placeholder="Buscar producto o codigo..." /><span className="inventory-count">{visibleInventory.length} articulos</span></div>
                 <button className={`filter-button${lowStockOnly ? " filter-active" : ""}`} onClick={() => setLowStockOnly((value) => !value)}><Filter size={16} /> Stock bajo <i>{lowStockCount}</i></button>
-                {role !== "OWNER" && <button className="access-note" onClick={() => askForOwner()}><LockKeyhole size={15} /> Costos y ajustes protegidos</button>}
+                {!can(role, "viewCosts") && <button className="access-note" onClick={switchUser}><LockKeyhole size={15} /> Costos y ajustes protegidos</button>}
               </div>
               <div className="inventory-table-wrap">
                 <table className="data-table inventory-table">
-                  <thead><tr><th>Producto</th><th>Categoria</th><th>Existencias</th><th>Precio de venta</th>{role === "OWNER" && <th>Costo / ganancia</th>}<th aria-label="Acciones" /></tr></thead>
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th>Categoria</th>
+                      <th>Existencias</th>
+                      <th>Precio de venta</th>
+                      {can(role, "viewCosts") && <th>Costo / ganancia</th>}
+                      <th aria-label="Acciones" />
+                    </tr>
+                  </thead>
                   <tbody>
                     {visibleInventory.map((product) => {
                       const price = sellingPriceCUP(product.cost_cup, product.margin_percent, product.manual_price_cup);
+                      const noCost = product.cost_cup === 0 && product.manual_price_cup !== null;
                       return (
                         <tr key={product.id}>
-                          <td><div className="inventory-product"><ProductGlyph product={product} /><span><strong>{product.name}</strong><small>{product.sku ? `Codigo ${product.sku}` : "Sin codigo"}</small></span></div></td>
+                          <td>
+                            <div className="inventory-product">
+                              <ProductGlyph product={product} />
+                              <span>
+                                <strong>{product.name}</strong>
+                                <small>{product.sku ? `Codigo ${product.sku}` : "Sin codigo"}</small>
+                                {can(role, "viewCosts") && noCost && <span className="badge-no-cost">Sin costo</span>}
+                              </span>
+                            </div>
+                          </td>
                           <td><span className="plain-category">{product.category}</span></td>
                           <td><span className={`stock-value${product.stock <= product.min_stock ? " stock-value-low" : ""}`}>{formatNumber(product.stock)} <small>uds</small></span>{product.stock <= product.min_stock && <span className="low-caption">Min. {formatNumber(product.min_stock)}</span>}</td>
                           <td><strong className="table-price">{money(price)}</strong></td>
-                          {role === "OWNER" && <td><span className="cost-value">{money(product.cost_cup, true)}</span><small className="gain-caption">+{formatNumber(price - product.cost_cup)} CUP · {formatNumber(product.margin_percent)}%</small></td>}
-                          <td className="table-actions"><button className="text-action" onClick={() => askForOwner(() => { setStockProduct(product); setModal("stock"); })}>Ajustar</button><button className="row-more" onClick={() => askForOwner(() => openProductEditor(product))} aria-label={`Editar ${product.name}`}><ChevronRight size={18} /></button></td>
+                          {can(role, "viewCosts") && <td><span className="cost-value">{money(product.cost_cup, true)}</span><small className="gain-caption">+{formatNumber(price - product.cost_cup)} CUP · {formatNumber(product.margin_percent)}%</small></td>}
+                          <td className="table-actions">
+                            {can(role, "adjustStock") && <button className="text-action" onClick={() => { setStockProduct(product); setModal("stock"); }}>Ajustar</button>}
+                            {can(role, "editProduct") && <button className="row-more" onClick={() => openProductEditor(product)} aria-label={`Editar ${product.name}`}><ChevronRight size={18} /></button>}
+                          </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
-                {visibleInventory.length === 0 && <div className="empty-state table-empty"><span className="empty-icon"><Package size={22} /></span><strong>El catalogo esta vacio</strong><span>Agrega productos para empezar a vender desde caja rapida.</span><button className="button button-outline" onClick={() => askForOwner(() => openProductEditor())}><Plus size={15} /> Crear primer producto</button></div>}
+                {visibleInventory.length === 0 && <div className="empty-state table-empty"><span className="empty-icon"><Package size={22} /></span><strong>El catalogo esta vacio</strong><span>Agrega productos para empezar a vender desde caja rapida.</span>{can(role, "addProduct") && <button className="button button-outline" onClick={() => openProductEditor()}><Plus size={15} /> Crear primer producto</button>}</div>}
               </div>
               <div className="inventory-footnote"><CircleHelp size={15} /><span>El precio sugerido se redondea al CUP entero superior. El precio manual, si existe, tiene prioridad.</span></div>
             </section>
@@ -848,11 +898,14 @@ function App() {
                       <div><span>Total vendido</span><strong>{money(summary?.total_sold_cup ?? 0)}</strong></div>
                       <div><span>Debe haber en caja</span><strong>{money(summary?.expected_cup_cash ?? activeShift.opening_cup_cash)}</strong></div>
                       <div><span>Transferencias</span><strong>{money(summary?.expected_transfer ?? 0)}</strong></div>
-                      {role === "OWNER" && <div><span>Ganancia estimada</span><strong className="profit-value">{money(summary?.estimated_profit_cup ?? 0)}</strong></div>}
+                      {can(role, "viewShiftProfit") && <div><span>Ganancia estimada</span><strong className="profit-value">{money(summary?.estimated_profit_cup ?? 0)}</strong></div>}
                     </div>
+                    {can(role, "viewShiftProfit") && hasZeroCostSales && (
+                      <div className="shift-warning"><CircleAlert size={15} /><span>Ganancia estimada puede estar distorsionada: hay productos sin costo en este turno.</span></div>
+                    )}
                   </section>
                   <div className="section-title-row"><div><h2>Movimientos del turno</h2><p>Los numeros de transaccion quedan visibles para conciliacion.</p></div><button className="text-action" onClick={() => setPage("history")}>Ver historial completo <ArrowUpRight size={14} /></button></div>
-                  <SalesTable sales={sales.filter((sale) => sale.shift_id === activeShift.id)} onOpen={(sale) => { setSelectedSale(sale); setModal("sale"); }} onVoid={(sale) => { setSaleToVoid(sale); setModal("void"); }} />
+                  <SalesTable sales={sales.filter((sale) => sale.shift_id === activeShift.id)} onOpen={(sale) => { setSelectedSale(sale); setModal("sale"); }} onVoid={(sale) => { setSaleToVoid(sale); setModal("void"); }} canVoid={can(role, "voidSale")} />
                 </>
               ) : (
                 <div className="shift-closed-empty"><span className="empty-icon"><Wallet size={22} /></span><div><h2>No hay un turno abierto</h2><p>Abre caja con el fondo inicial para registrar ventas y llevar el cuadre de efectivo y transferencias.</p></div><button className="button button-dark" onClick={() => setModal("open-shift")}><Plus size={16} /> Abrir turno</button></div>
@@ -882,11 +935,11 @@ function App() {
                 <div><div className="eyebrow">REGISTRO LOCAL <span className="heading-dot" /></div><h1>Historial de ventas</h1><p>Ventas, pagos y referencias para conciliar Transfermovil.</p></div>
                 <div className="history-total"><span>Movimientos guardados</span><strong className="tabular-nums">{formatNumber(sales.length)}</strong></div>
               </div>
-              <SalesTable sales={sales} onOpen={(sale) => { setSelectedSale(sale); setModal("sale"); }} onVoid={(sale) => { setSaleToVoid(sale); setModal("void"); }} full />
+              <SalesTable sales={sales} onOpen={(sale) => { setSelectedSale(sale); setModal("sale"); }} onVoid={(sale) => { setSaleToVoid(sale); setModal("void"); }} full canVoid={can(role, "voidSale")} />
             </section>
           )}
 
-          {page === "backups" && (
+          {page === "backups" && can(role, "viewBackupsPage") && (
             <section className="standard-page backup-page page-enter">
               <div className="page-heading">
                 <div><div className="eyebrow">DATOS LOCALES <span className="heading-dot" /></div><h1>Respaldo y restauracion</h1><p>Protege la informacion del negocio sin depender de internet.</p></div>
@@ -914,8 +967,8 @@ function App() {
               <div className="settings-divider" />
               <div className="section-title-row settings-title"><div><h2>Configuracion del negocio</h2><p>La moneda del sistema esta fijada a CUP entero.</p></div></div>
               <div className="settings-lines">
-                <div className="settings-line"><span className="settings-line-icon"><Store size={18} /></span><span><strong>Nombre del negocio</strong><small>{settings?.business_name}</small></span><button className="text-action" onClick={() => askForOwner(() => { setBusinessNameDraft(settings?.business_name ?? ""); setModal("business"); })}>Editar <ChevronRight size={15} /></button></div>
-                <div className="settings-line"><span className="settings-line-icon"><KeyRound size={18} /></span><span><strong>PIN del dueño</strong><small>Protegido con derivacion PBKDF2 local</small></span><button className="text-action" onClick={() => askForOwner(() => setModal("pin"))}>Cambiar PIN <ChevronRight size={15} /></button></div>
+                <div className="settings-line"><span className="settings-line-icon"><Store size={18} /></span><span><strong>Nombre del negocio</strong><small>{settings?.business_name}</small></span><button className="text-action" onClick={() => { setBusinessNameDraft(settings?.business_name ?? ""); setModal("business"); }}>Editar <ChevronRight size={15} /></button></div>
+                <div className="settings-line"><span className="settings-line-icon"><KeyRound size={18} /></span><span><strong>PIN del dueño</strong><small>Protegido con derivacion PBKDF2 local</small></span><button className="text-action" onClick={() => setModal("pin")}>Cambiar PIN <ChevronRight size={15} /></button></div>
                 <div className="settings-line"><span className="settings-line-icon"><BriefcaseBusiness size={18} /></span><span><strong>Almacenamiento</strong><small>{storageLabel()} · dispositivo {settings?.device_id.slice(0, 8)}</small></span><span className="storage-local-tag"><i /> En este equipo</span></div>
               </div>
               <div className="backup-footnote"><BadgeCheck size={16} /><span>Esta instalacion trabaja completamente sin internet. Los respaldos no se envian a ningun servidor.</span></div>
@@ -925,11 +978,16 @@ function App() {
       </div>
 
       <nav className="mobile-nav" aria-label="Navegacion inferior">
-        {(Object.keys(pageDetails) as Page[]).slice(0, 4).map((item) => {
-          const Icon = pageDetails[item].icon;
-          return <button key={item} className={`mobile-nav-item${page === item ? " mobile-nav-active" : ""}`} onClick={() => setPage(item)}><Icon size={19} /><span>{pageDetails[item].label}</span></button>;
-        })}
-        <button className={`mobile-nav-item${page === "backups" ? " mobile-nav-active" : ""}`} onClick={() => setPage("backups")}><Settings2 size={19} /><span>Mas</span></button>
+        {(Object.keys(pageDetails) as Page[])
+          .filter((item) => item !== "backups" || can(role, "viewBackupsPage"))
+          .slice(0, 4)
+          .map((item) => {
+            const Icon = pageDetails[item].icon;
+            return <button key={item} className={`mobile-nav-item${page === item ? " mobile-nav-active" : ""}`} onClick={() => setPage(item)}><Icon size={19} /><span>{pageDetails[item].label}</span></button>;
+          })}
+        {can(role, "viewBackupsPage") && (
+          <button className={`mobile-nav-item${page === "backups" ? " mobile-nav-active" : ""}`} onClick={() => setPage("backups")}><Settings2 size={19} /><span>Mas</span></button>
+        )}
       </nav>
 
       {modal === "owner" && (
@@ -948,6 +1006,7 @@ function App() {
           draft={productDraft}
           categories={categories.filter((item) => item !== "Todas")}
           busy={busy}
+          role={role}
           onDraft={setProductDraft}
           onClose={() => setModal(null)}
           onSave={(event) => void saveProduct(event)}
@@ -972,7 +1031,7 @@ function App() {
         <CloseShiftModal
           shift={activeShift}
           summary={summary}
-          showProfit={role === "OWNER"}
+          showProfit={can(role, "viewShiftProfit")}
           blind={blindCount}
           onBlindChange={setBlindCount}
           onClose={() => setModal(null)}
@@ -1082,28 +1141,6 @@ function CartContents({
   );
 }
 
-function MoneyInput({
-  name,
-  defaultValue,
-  value,
-  onChange,
-  min,
-  required,
-  autoFocus,
-  placeholder,
-}: {
-  name?: string;
-  defaultValue?: string;
-  value?: string;
-  onChange?: (value: string) => void;
-  min?: string;
-  required?: boolean;
-  autoFocus?: boolean;
-  placeholder?: string;
-}) {
-  return <div className="money-input-wrap"><input className="input-control money-input tabular-nums" name={name} type="number" inputMode="numeric" min={min ?? "0"} step="1" value={value} defaultValue={defaultValue} onChange={onChange ? (event) => onChange(event.target.value) : undefined} required={required} autoFocus={autoFocus} placeholder={placeholder} /><span>CUP</span></div>;
-}
-
 function CheckoutModal({
   total,
   lines,
@@ -1209,6 +1246,7 @@ function ProductEditor({
   draft,
   categories,
   busy,
+  role,
   onDraft,
   onClose,
   onSave,
@@ -1217,11 +1255,13 @@ function ProductEditor({
   draft: ProductDraft;
   categories: string[];
   busy: boolean;
+  role: UserRole;
   onDraft: (draft: ProductDraft) => void;
   onClose: () => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
   onDelete?: () => void;
 }) {
+  const employee = role === "EMPLOYEE";
   const safeCost = Number.isSafeInteger(draft.cost_cup) && draft.cost_cup >= 0 ? draft.cost_cup : 0;
   const safeMargin = Number.isFinite(draft.margin_percent) && draft.margin_percent >= 0 ? draft.margin_percent : 0;
   const safeManualPrice = draft.manual_price_cup === null
@@ -1230,19 +1270,31 @@ function ProductEditor({
   const suggested = sellingPriceCUP(safeCost, safeMargin, safeManualPrice);
   const gain = suggested - safeCost;
   return (
-    <AppModal title={draft.id ? "Editar producto" : "Agregar producto"} description="Precio y costo se guardan como CUP enteros." onClose={onClose} wide>
+    <AppModal title={draft.id ? "Editar producto" : "Agregar producto"} description={employee ? "Precio de venta y existencias." : "Precio y costo se guardan como CUP enteros."} onClose={onClose} wide>
       <form className="product-form modal-form" onSubmit={onSave}>
         <div className="product-form-grid">
           <Field label="Nombre del producto"><input className="input-control" value={draft.name} onChange={(event) => onDraft({ ...draft, name: event.target.value })} maxLength={80} required autoFocus placeholder="Ej. Agua natural 1.5 L" /></Field>
           <Field label="Categoria"><input className="input-control" value={draft.category} onChange={(event) => onDraft({ ...draft, category: event.target.value })} list="product-categories" required placeholder="Despensa" /><datalist id="product-categories">{categories.map((category) => <option key={category} value={category} />)}</datalist></Field>
           <Field label="Codigo de barras · opcional"><input className="input-control" value={draft.sku ?? ""} onChange={(event) => onDraft({ ...draft, sku: event.target.value || null })} maxLength={60} placeholder="Escanea o escribe codigo" /></Field>
-          <Field label="Costo de compra"><MoneyInput value={String(draft.cost_cup)} onChange={(value) => onDraft({ ...draft, cost_cup: Number(value || 0) })} min="0" required /></Field>
-          <Field label="Margen de ganancia (%)"><input className="input-control tabular-nums" type="number" min="0" max="1000" step="1" value={draft.margin_percent} onChange={(event) => onDraft({ ...draft, margin_percent: Number(event.target.value || 0) })} required /></Field>
-          <Field label="Precio manual · opcional"><MoneyInput value={draft.manual_price_cup === null ? "" : String(draft.manual_price_cup)} onChange={(value) => onDraft({ ...draft, manual_price_cup: value === "" ? null : Number(value) })} min="0" placeholder="Usar calculo por margen" /></Field>
+
+          {employee ? (
+            <Field label="Precio de venta · CUP"><MoneyInput value={draft.manual_price_cup === null ? "" : String(draft.manual_price_cup)} onChange={(value) => onDraft({ ...draft, manual_price_cup: value === "" ? 0 : Number(value) })} min="0" required /></Field>
+          ) : (
+            <>
+              <Field label="Costo de compra"><MoneyInput value={String(draft.cost_cup)} onChange={(value) => onDraft({ ...draft, cost_cup: Number(value || 0) })} min="0" required /></Field>
+              <Field label="Margen de ganancia (%)"><input className="input-control tabular-nums" type="number" min="0" max="1000" step="1" value={draft.margin_percent} onChange={(event) => onDraft({ ...draft, margin_percent: Number(event.target.value || 0) })} required /></Field>
+              <Field label="Precio manual · opcional"><MoneyInput value={draft.manual_price_cup === null ? "" : String(draft.manual_price_cup)} onChange={(value) => onDraft({ ...draft, manual_price_cup: value === "" ? null : Number(value) })} min="0" placeholder="Usar calculo por margen" /></Field>
+            </>
+          )}
+
           <Field label="Existencias"><input className="input-control tabular-nums" type="number" min="0" step="1" value={draft.stock} onChange={(event) => onDraft({ ...draft, stock: Number(event.target.value || 0) })} required /></Field>
           <Field label="Avisar cuando queden"><input className="input-control tabular-nums" type="number" min="0" step="1" value={draft.min_stock} onChange={(event) => onDraft({ ...draft, min_stock: Number(event.target.value || 0) })} required /></Field>
         </div>
-        <div className="price-preview"><span className="preview-mark"><TrendingUp size={17} /></span><span className="preview-copy"><strong>Precio de venta</strong><small>{draft.manual_price_cup !== null ? "Precio manual aplicado" : `Costo ${formatCUP(draft.cost_cup)} + margen ${formatNumber(draft.margin_percent)}%`}</small></span><strong className="preview-price">{money(suggested)}</strong><span className="preview-gain">Ganancia estimada <strong>{money(gain, true)}</strong></span></div>
+
+        {!employee && (
+          <div className="price-preview"><span className="preview-mark"><TrendingUp size={17} /></span><span className="preview-copy"><strong>Precio de venta</strong><small>{draft.manual_price_cup !== null ? "Precio manual aplicado" : `Costo ${formatCUP(draft.cost_cup)} + margen ${formatNumber(draft.margin_percent)}%`}</small></span><strong className="preview-price">{money(suggested)}</strong><span className="preview-gain">Ganancia estimada <strong>{money(gain, true)}</strong></span></div>
+        )}
+
         <div className="product-active-row"><span><strong>Disponible para la venta</strong><small>Desactiva el producto sin borrar su historial.</small></span><button type="button" className={`toggle-control${draft.active ? " toggle-on" : ""}`} aria-pressed={draft.active} onClick={() => onDraft({ ...draft, active: !draft.active })}><i /></button></div>
         <div className="modal-actions product-actions">{onDelete && <button className="button button-delete" type="button" onClick={onDelete}><Trash2 size={15} /> Retirar</button>}<span className="action-spacer" /><button className="button button-outline" type="button" onClick={onClose}>Cancelar</button><button className="button button-dark" type="submit" disabled={busy}><Check size={16} /> Guardar producto</button></div>
       </form>
@@ -1304,11 +1356,13 @@ function SalesTable({
   onOpen,
   onVoid,
   full = false,
+  canVoid = true,
 }: {
   sales: SaleDetails[];
   onOpen: (sale: SaleDetails) => void;
   onVoid: (sale: SaleDetails) => void;
   full?: boolean;
+  canVoid?: boolean;
 }) {
   const visible = full ? sales : sales.slice(0, 30);
   return (
@@ -1323,7 +1377,7 @@ function SalesTable({
             <td><div className="payment-labels">{paymentLabels.map((label, index) => <span key={`${sale.id}-${index}`} className={label.startsWith("Transf.") ? "transaction-label" : "cash-label"}>{label}</span>)}</div></td>
             <td><span className={`sale-status${sale.status === "VOIDED" ? " sale-voided" : ""}`}>{sale.status === "COMPLETED" ? "Completada" : "Anulada"}</span></td>
             <td className="align-right"><strong className={`sale-total tabular-nums${sale.status === "VOIDED" ? " void-total" : ""}`}>{money(sale.total_cup)}</strong>{sale.change_given_cup > 0 && <small className="change-hint">Vuelto {formatNumber(sale.change_given_cup)} CUP</small>}</td>
-            <td className="sale-actions-cell">{sale.status === "COMPLETED" && <button className="void-action" onClick={(event) => { event.stopPropagation(); onVoid(sale); }}>Anular</button>}<ChevronRight size={16} className="sale-chevron" /></td>
+            <td className="sale-actions-cell">{canVoid && sale.status === "COMPLETED" && <button className="void-action" onClick={(event) => { event.stopPropagation(); onVoid(sale); }}>Anular</button>}<ChevronRight size={16} className="sale-chevron" /></td>
           </tr>;
         })}</tbody>
       </table>
