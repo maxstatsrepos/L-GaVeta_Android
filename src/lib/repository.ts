@@ -18,8 +18,10 @@ export interface IDatabaseRepository {
   setOwnerPin(currentPin: string, nextPin: string): Promise<void>;
   listProducts(): Promise<Product[]>;
   saveProduct(draft: ProductDraft, ownerPin: string): Promise<Product>;
+  saveProductAsEmployee(draft: ProductDraft): Promise<Product>;
   deleteProduct(id: string, ownerPin: string): Promise<void>;
   adjustStock(id: string, change: number, ownerPin: string): Promise<Product>;
+  adjustStockAsEmployee(id: string, change: number): Promise<Product>;
   getActiveShift(): Promise<Shift | null>;
   listShifts(): Promise<Shift[]>;
   openShift(openingCashCUP: number): Promise<Shift>;
